@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod bridge;
+mod dev;
 mod protocol;
 mod window;
 #[cfg(windows)]
@@ -8,7 +9,7 @@ mod windows;
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 
 use tao::event_loop::EventLoopBuilder;
 
@@ -17,7 +18,28 @@ use crate::protocol::HostCommand;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+/// Makes the child die with the host.
+fn bind_to_host(_child: &Child) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        unsafe {
+            let _ = windows::bind_child_to_parent(_child.as_raw_handle() as _);
+        }
+    }
+}
+
 fn main() {
+    if let Some(args) = dev::requested() {
+        match dev::run(args) {
+            Ok(code) => std::process::exit(code),
+            Err(err) => {
+                eprintln!("lepton-host: {err}");
+                std::process::exit(1);
+            }
+        }
+    }
+
     if let Err(err) = run() {
         show_error(&err);
         std::process::exit(1);
@@ -72,15 +94,7 @@ fn run() -> Result<(), String> {
 
     // Windows live on this thread. Node asks for them over the bridge.
     let mut event_loop = EventLoopBuilder::<HostCommand>::with_user_event().build();
-    let status = bridge::run(&mut event_loop, &mut cmd, |_child| {
-        #[cfg(windows)]
-        {
-            use std::os::windows::io::AsRawHandle;
-            unsafe {
-                let _ = windows::bind_child_to_parent(_child.as_raw_handle() as _);
-            }
-        }
-    })?;
+    let status = bridge::run(&mut event_loop, &mut cmd, bind_to_host)?;
 
     if status.success() {
         return Ok(());

@@ -1,8 +1,10 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import type z from 'zod';
 import { leptonConfigSchema } from './config-schema';
+import { hostExePath } from './packager/paths';
 import type { SpawnedDev } from './spawn';
 import type { LeptonProjectConfig, ResolvedLeptonProject } from './types';
 
@@ -62,6 +64,8 @@ export const spawnDevProcesses = (
 ): SpawnedDev => {
     const vitePkg = require.resolve('vite/package.json', { paths: [project.frontendDir] });
     const viteBin = join(dirname(vitePkg), 'bin', 'vite.js');
+    // Tells the Vite plugin to run the backend under the host, which owns the windows.
+    const hostExe = process.env.LEPTON_HOST_EXE ?? hostExePath();
 
     const vite = spawn(
         process.execPath,
@@ -73,6 +77,7 @@ export const spawnDevProcesses = (
                 ...process.env,
                 LEPTON_TUI: '1',
                 FORCE_COLOR: '0',
+                ...(existsSync(hostExe) ? { LEPTON_HOST_EXE: hostExe } : {}),
                 ...(project.splash ? { LEPTON_SPLASH: JSON.stringify(project.splash) } : {}),
             },
         },

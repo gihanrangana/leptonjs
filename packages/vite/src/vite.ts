@@ -81,16 +81,24 @@ export const leptonjs = (options: LeptonPluginOptions): Plugin => {
         }
         const tsxBin = join(dirname(tsxPkg), 'dist', 'cli.mjs');
 
+        const nodeArgs = [
+            tsxBin,
+            '--tsconfig',
+            resolve(rootDir, 'tsconfig.backend.json'),
+            resolve(options.backendEntry),
+        ];
+        // Set by `leptonjs dev`. Without it, the backend opens windows through the addon.
+        const hostExe = process.env.LEPTON_HOST_EXE;
+
         backend = spawn(
-            process.execPath,
-            [
-                tsxBin,
-                '--tsconfig',
-                resolve(rootDir, 'tsconfig.backend.json'),
-                resolve(options.backendEntry),
-            ],
+            hostExe ?? process.execPath,
+            hostExe ? ['--lepton-dev', process.execPath, ...nodeArgs] : nodeArgs,
             {
-                stdio: process.env.LEPTON_TUI === '1' ? ['ignore', 'pipe', 'pipe'] : 'inherit',
+                // The host has no console of its own, so its output must be piped.
+                stdio:
+                    hostExe || process.env.LEPTON_TUI === '1'
+                        ? ['ignore', 'pipe', 'pipe']
+                        : 'inherit',
                 env: {
                     ...process.env,
                     ...options.env,
@@ -112,6 +120,9 @@ export const leptonjs = (options: LeptonPluginOptions): Plugin => {
         if (process.env.LEPTON_TUI === '1') {
             forwardToTui(backend.stdout);
             forwardToTui(backend.stderr);
+        } else if (hostExe) {
+            backend.stdout?.pipe(process.stdout, { end: false });
+            backend.stderr?.pipe(process.stderr, { end: false });
         }
 
         backend.on('exit', (code) => {

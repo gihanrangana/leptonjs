@@ -76,8 +76,12 @@ pub fn run(
 
     window::run(event_loop, |event| {
         if let Some(stream) = writer.get() {
-            if let Err(e) = write_event(stream, &event) {
-                eprintln!("lepton-host: could not send an event: {e}");
+            match write_event(stream, &event) {
+                // Node has already exited, for example on restart, so nobody is listening.
+                Err(e) if e.kind() != io::ErrorKind::ConnectionReset => {
+                    eprintln!("lepton-host: could not send an event: {e}");
+                }
+                _ => {}
             }
         }
     });
