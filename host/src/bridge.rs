@@ -64,7 +64,7 @@ pub fn run(
     let reader_writer = Arc::clone(&writer);
     let proxy = event_loop.create_proxy();
     thread::spawn(move || {
-        match accept_node(&listener, &token) {
+        match accept_node(&listener, &token, HANDSHAKE_TIMEOUT) {
             Ok((stream, reader)) => {
                 let _ = reader_writer.set(stream);
                 forward_commands(reader, |command| proxy.send_event(command).is_ok());
@@ -100,16 +100,18 @@ fn new_token() -> Result<String, String> {
 fn accept_node(
     listener: &TcpListener,
     token: &str,
+    timeout: Duration,
 ) -> io::Result<(TcpStream, BufReader<TcpStream>)> {
     loop {
         let (stream, _) = listener.accept()?;
-        stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
+        stream.set_read_timeout(Some(timeout))?;
         let mut reader = BufReader::new(stream.try_clone()?);
 
         let mut line = String::new();
         let read = (&mut reader).take(MAX_TOKEN_LINE).read_line(&mut line);
         if read.is_ok() && line.trim_end() == token {
-            stream.set_read_timeout(None)?;
+            // On Windows the cloned handle keeps its own timeout, so clear the one that reads.
+            reader.get_ref().set_read_timeout(None)?;
             return Ok((stream, reader));
         }
     }
@@ -160,7 +162,7 @@ mod tests {
                 .unwrap();
         });
 
-        let (_stream, reader) = accept_node(&listener, "secret").unwrap();
+        let (_stream, reader) = accept_node(&listener, "secret", HANDSHAKE_TIMEOUT).unwrap();
         client.join().unwrap();
 
         let mut commands = Vec::new();
@@ -168,6 +170,30 @@ mod tests {
             commands.push(command);
             true
         });
+
+        assert_eq!(commands, [HostCommand::Show { id: 1 }]);
+    }
+
+    #[test]
+    fn keeps_reading_when_node_is_quiet_longer_than_the_handshake_timeout() {
+        let timeout = Duration::from_millis(200);
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+
+        let client = thread::spawn(move || {
+            let mut node = TcpStream::connect(address).unwrap();
+            node.write_all(b"secret\n").unwrap();
+            thread::sleep(timeout * 4);
+            node.write_all(b"{\"type\":\"show\",\"id\":1}\n").unwrap();
+        });
+
+        let (_stream, reader) = accept_node(&listener, "secret", timeout).unwrap();
+        let mut commands = Vec::new();
+        forward_commands(reader, |command| {
+            commands.push(command);
+            true
+        });
+        client.join().unwrap();
 
         assert_eq!(commands, [HostCommand::Show { id: 1 }]);
     }
