@@ -12,6 +12,7 @@ Rules:
 - Scopes: core, cli, native, registry, client, react, vite, or omit
 - Subject: lowercase, imperative, no trailing period, one line
 - Never write a sentence like "Enhance X and add Y for improved Z"
+- Never create files with larger than 250 lines of codes
 
 Examples for this repo:
 - docs: add Biome lint rules to the contributing guide

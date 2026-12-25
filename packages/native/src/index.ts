@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { createHostClient } from './host-client';
 import type { NativeModule } from './types';
 
 export type { NativeModule, NativeWindowOptions, WindowEvent, WindowEventListener } from './types';
@@ -73,7 +74,21 @@ const candidatePaths = (): string[] => {
     return paths;
 };
 
+/** Set by the host process when it starts Node. */
+const fromHost = (): NativeModule | undefined => {
+    const { LEPTON_HOST_PORT: port, LEPTON_HOST_TOKEN: token } = process.env;
+    if (!port || !token) return undefined;
+
+    // Processes the app starts must not inherit access to its windows.
+    delete process.env.LEPTON_HOST_PORT;
+    delete process.env.LEPTON_HOST_TOKEN;
+    return createHostClient(Number(port), token);
+};
+
 const loadNative = (): NativeModule => {
+    const hosted = fromHost();
+    if (hosted) return hosted;
+
     const looked = candidatePaths();
     for (const candidate of looked) {
         if (existsSync(candidate)) return requireFromHere(candidate) as NativeModule;
